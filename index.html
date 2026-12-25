@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>قائمة أقوى مضخمات الصوت</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif;
+      background: #0d1117;
+      color: #f0f6fc;
+      padding: 18px;
+      min-height: 100vh;
+    }
+    .app { max-width: 480px; margin: 0 auto; }
+    h1 { font-size: 1.35rem; margin-bottom: 6px; text-align: center; }
+    .sub { color: #8b949e; font-size: 0.88rem; text-align: center; margin-bottom: 16px; }
+    .power-btn {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 14px;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #fff;
+      background: #238636;
+      margin-bottom: 16px;
+      cursor: pointer;
+    }
+    .power-btn.active { background: #da3633; }
+    .status {
+      text-align: center;
+      font-size: 0.85rem;
+      color: #8b949e;
+      margin-bottom: 14px;
+    }
+    .list { display: flex; flex-direction: column; gap: 10px; }
+    .item {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+    }
+    .item.active {
+      border-color: #58a6ff;
+      background: #1f2937;
+    }
+    .info h2 { font-size: 1rem; margin-bottom: 3px; }
+    .info p { font-size: 0.8rem; color: #8b949e; }
+    .badge {
+      background: #21262d;
+      color: #58a6ff;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .item.active .badge {
+      background: #58a6ff;
+      color: #0d1117;
+    }
+    .slider-box {
+      margin-top: 16px;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 14px;
+      padding: 14px;
+    }
+    .slider-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.9rem;
+      margin-bottom: 8px;
+    }
+    input[type="range"] { width: 100%; accent-color: #58a6ff; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>أقوى مضخمات الصوت</h1>
+    <p class="sub">شغّل المايك ثم اختر المضخم المناسب</p>
+
+    <button id="toggleBtn" class="power-btn">تشغيل المايك</button>
+    <div id="status" class="status">الحالة: متوقف</div>
+
+    <div id="presetList" class="list"></div>
+
+    <div class="slider-box">
+      <div class="slider-head">
+        <span>قوة التضخيم (Gain)</span>
+        <span id="gainVal">150%</span>
+      </div>
+      <input id="gainSlider" type="range" min="0.5" max="5" step="0.1" value="1.5" />
+    </div>
+  </div>
+
+  <script>
+    const presets = [
+      { id: "normal", name: "طبيعي (Clean)", desc: "صوت صافي بدون تعديل قوي", gain: 1.0, low: 0, mid: 0, high: 0, comp: -12, ratio: 2 },
+      { id: "turbo", name: "تضخيم تيربو (Turbo Boost)", desc: "يرفع الصوت لأعلى درجة مع ضغط خفيف", gain: 3.2, low: 3, mid: 5, high: 4, comp: -24, ratio: 8 },
+      { id: "bass", name: "مضخم البيس (Bass Punch)", desc: "يثقل الصوت ويعطيه عمق وقوة", gain: 2.2, low: 10, mid: -1, high: 1, comp: -20, ratio: 6 },
+      { id: "shout", name: "مضخم مايك قوي (Loud Mic)", desc: "واضح جداً ومناسب للحماس والغناء", gain: 2.8, low: 2, mid: 6, high: 6, comp: -26, ratio: 10 },
+      { id: "studio", name: "ضاغط استوديو (Studio Pro)", desc: "يوازن الصوت ويمنع التشويش", gain: 2.0, low: 2, mid: 2, high: 4, comp: -18, ratio: 4 },
+      { id: "extreme", name: "أقصى تضخيم (Extreme Max)", desc: "أقوى رفع للصوت (استخدمه بحذر)", gain: 4.5, low: 5, mid: 7, high: 5, comp: -30, ratio: 12 }
+    ];
+
+    let audioCtx = null;
+    let stream = null;
+    let source = null;
+    let lowFilter = null;
+    let midFilter = null;
+    let highFilter = null;
+    let compressor = null;
+    let gainNode = null;
+    let isRunning = false;
+    let activePreset = presets[1];
+
+    const listEl = document.getElementById("presetList");
+    const toggleBtn = document.getElementById("toggleBtn");
+    const statusEl = document.getElementById("status");
+    const gainSlider = document.getElementById("gainSlider");
+    const gainVal = document.getElementById("gainVal");
+
+    function renderList() {
+      listEl.innerHTML = presets.map(p => `
+        <div class="item ${p.id === activePreset.id ? "active" : ""}" data-id="${p.id}">
+          <div class="info">
+            <h2>${p.name}</h2>
+            <p>${p.desc}</p>
+          </div>
+          <span class="badge">${Math.round(p.gain * 100)}%</span>
+        </div>
+      `).join("");
+
+      listEl.querySelectorAll(".item").forEach(el => {
+        el.addEventListener("click", () => {
+          const found = presets.find(p => p.id === el.dataset.id);
+          if (found) {
+            activePreset = found;
+            gainSlider.value = found.gain;
+            gainVal.textContent = Math.round(found.gain * 100) + "%";
+            applyPreset(found);
+            renderList();
+          }
+        });
+      });
+    }
+
+    function applyPreset(p) {
+      if (!audioCtx || !gainNode) return;
+      lowFilter.gain.value = p.low;
+      midFilter.gain.value = p.mid;
+      highFilter.gain.value = p.high;
+      compressor.threshold.value = p.comp;
+      compressor.ratio.value = p.ratio;
+      gainNode.gain.value = parseFloat(gainSlider.value);
+      statusEl.textContent = "شغال: " + p.name;
+    }
+
+    async function startAudio() {
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContextClass();
+        await audioCtx.resume();
+
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false
+          }
+        });
+
+        source = audioCtx.createMediaStreamSource(stream);
+
+        lowFilter = audioCtx.createBiquadFilter();
+        lowFilter.type = "lowshelf";
+        lowFilter.frequency.value = 180;
+
+        midFilter = audioCtx.createBiquadFilter();
+        midFilter.type = "peaking";
+        midFilter.frequency.value = 1200;
+        midFilter.Q.value = 1;
+
+        highFilter = audioCtx.createBiquadFilter();
+        highFilter.type = "highshelf";
+        highFilter.frequency.value = 4500;
+
+        compressor = audioCtx.createDynamicsCompressor();
+        compressor.knee.value = 15;
+        compressor.attack.value = 0.003;
+        compressor.release.value = 0.15;
+
+        gainNode = audioCtx.createGain();
+
+        source.connect(lowFilter);
+        lowFilter.connect(midFilter);
+        midFilter.connect(highFilter);
+        highFilter.connect(compressor);
+        compressor.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+
+        applyPreset(activePreset);
+
+        isRunning = true;
+        toggleBtn.textContent = "إيقاف المايك";
+        toggleBtn.classList.add("active");
+      } catch (err) {
+        statusEl.textContent = "تعذر تشغيل المايك: تأكد من السماح بالمايك وفتح الصفحة عبر HTTPS أو Safari.";
+      }
+    }
+
+    function stopAudio() {
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+      }
+      if (audioCtx) {
+        audioCtx.close();
+        audioCtx = null;
+      }
+      isRunning = false;
+      toggleBtn.textContent = "تشغيل المايك";
+      toggleBtn.classList.remove("active");
+      statusEl.textContent = "الحالة: متوقف";
+    }
+
+    toggleBtn.addEventListener("click", () => {
+      if (isRunning) stopAudio();
+      else startAudio();
+    });
+
+    gainSlider.addEventListener("input", () => {
+      const val = parseFloat(gainSlider.value);
+      gainVal.textContent = Math.round(val * 100) + "%";
+      if (gainNode) gainNode.gain.value = val;
+    });
+
+    renderList();
+  </script>
+</body>
+</html>
